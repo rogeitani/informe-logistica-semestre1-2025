@@ -14,7 +14,7 @@
         .clickable-card { cursor: pointer; transition: background-color 0.2s; }
         .clickable-card:hover { background-color: #374151; }
         .clickable-card.disabled { cursor: not-allowed; background-color: #1f2937; opacity: 0.6; }
-        .metric-value { font-size: 2.25rem; font-weight: 900; color: #ffffff; }
+        .metric-value { font-size: 2.25rem; font-weight: 900; color: #ffffff; word-break: break-all; }
         .metric-label { font-size: 0.875rem; color: #9ca3af; text-transform: uppercase; letter-spacing: 0.05em; }
         .modal { display: none; position: fixed; z-index: 100; left: 0; top: 0; width: 100%; height: 100%; overflow: auto; background-color: rgba(0,0,0,0.7); }
         .modal-content { background-color: #1f2937; margin: 5% auto; padding: 2rem; border: 1px solid #374151; width: 90%; max-width: 1200px; border-radius: 0.75rem; }
@@ -59,7 +59,7 @@
                 <p id="totalInventoryValue" class="metric-value">$0</p>
             </div>
             <div class="card text-center">
-                <p class="metric-label">ISA (Inventory System Accuracy) Global</p>
+                <p class="metric-label">ISA (Inventory System Accuracy) Operativo</p>
                 <p id="inventoryAccuracy" class="metric-value">0%</p>
             </div>
             <div class="card text-center">
@@ -142,15 +142,14 @@
                 <div class="lg:col-span-2 grid grid-cols-1 gap-6">
                     <div class="card bg-gray-900 relative">
                         <div class="flex justify-between items-center mb-2">
-                             <h3 class="font-bold text-white">Discrepancias por Empresa y Almacén</h3>
+                             <h3 class="font-bold text-white">Discrepancias por Empresa</h3>
                              <div>
                                 <button id="discrepancy-toggle-value" class="toggle-btn active" onclick="updateDiscrepancyChart('value')">Valor ($)</button>
                                 <button id="discrepancy-toggle-qty" class="toggle-btn" onclick="updateDiscrepancyChart('quantity')">Cantidad (TM)</button>
                              </div>
                         </div>
-                        <canvas id="discrepancyByLocationChart"></canvas>
-                        <p class="mt-2 text-xs text-center text-gray-500">Nota: "No Especificado" indica filas con celdas de 'Almacen' o 'Empresa' vacías en su .csv de ajustes.</p>
-                        <div class="chart-placeholder" id="discrepancyByLocationChart-placeholder"><p>Cargue datos para ver el gráfico</p></div>
+                        <canvas id="discrepancyByCompanyChart"></canvas>
+                        <div class="chart-placeholder" id="discrepancyByCompanyChart-placeholder"><p>Cargue datos para ver el gráfico</p></div>
                     </div>
                      <div class="card bg-gray-900 relative">
                         <h3 class="font-bold text-white mb-2">ISA (Inventory System Accuracy) por Empresa</h3>
@@ -263,7 +262,7 @@
              parseFile(event.target.files[0], (data) => {
                 costData = data.map(row => ({
                     ...row,
-                    Monto: parseFloat(String(row.Monto).replace(/,/g, '.')) || 0,
+                    Monto: parseFloat(String(row.Monto).replace(/[^0-9,-]/g, '').replace(/,/g, '.')) || 0,
                 }));
                 processCostData();
             });
@@ -273,7 +272,7 @@
              parseFile(event.target.files[0], (data) => {
                 salesData = data.map(row => ({
                     ...row,
-                    MontoVentas: parseFloat(String(row.MontoVentas).replace(/,/g, '.')) || 0,
+                    MontoVentas: parseFloat(String(row.MontoVentas).replace(/[^0-9,-]/g, '').replace(/,/g, '.')) || 0,
                 }));
                 calculateLogisticsCostPercentage();
             });
@@ -329,7 +328,7 @@
         function processDiscrepancyData() {
              if (discrepancyData.length === 0 || inventoryData.length === 0) return;
              
-            document.getElementById('discrepancyByLocationChart-placeholder').style.display = 'none';
+            document.getElementById('discrepancyByCompanyChart-placeholder').style.display = 'none';
             document.getElementById('isaByCompanyChart-placeholder').style.display = 'none';
 
             const totalInventoryValue = inventoryData.reduce((sum, item) => sum + item.ValorTotal, 0);
@@ -342,13 +341,11 @@
 
             discrepancyAggregatedData = discrepancyData.reduce((acc, item) => {
                 const empresa = (item.Empresa || 'No Especificada').trim();
-                const almacen = (item.Almacen || 'No Especificado').trim();
-                if (!acc[empresa]) acc[empresa] = {};
-                if (!acc[empresa][almacen]) acc[empresa][almacen] = { value: 0, quantity: 0 };
+                if (!acc[empresa]) acc[empresa] = { value: 0, quantity: 0 };
                 
                 const unitWeight = skuWeightMap[item.SKU] || 0;
-                acc[empresa][almacen].value += item.ValorAjuste;
-                acc[empresa][almacen].quantity += Math.abs(item.CantidadAjustada * unitWeight);
+                acc[empresa].value += item.ValorAjuste;
+                acc[empresa].quantity += Math.abs(item.CantidadAjustada * unitWeight);
                 return acc;
             }, {});
             updateDiscrepancyChart('value');
@@ -380,31 +377,17 @@
             document.getElementById('discrepancy-toggle-value').classList.toggle('active', mode === 'value');
             document.getElementById('discrepancy-toggle-qty').classList.toggle('active', mode === 'quantity');
 
+            const chart = charts.discrepancyByCompanyChart;
             const labels = Object.keys(discrepancyAggregatedData);
-            const allAlmacenes = [...new Set(Object.values(discrepancyAggregatedData).flatMap(Object.keys))];
-            
-            const chart = charts.discrepancyByLocationChart;
-            const datasets = [];
-            
-            const colors = ['#34d399', '#facc15', '#60a5fa', '#f87171', '#c084fc', '#fb923c'];
-
-            allAlmacenes.forEach((almacen, index) => {
-                const data = labels.map(empresa => {
-                    const value = discrepancyAggregatedData[empresa] && discrepancyAggregatedData[empresa][almacen] ? 
-                                  (mode === 'value' ? discrepancyAggregatedData[empresa][almacen].value : discrepancyAggregatedData[empresa][almacen].quantity / 1000) 
+            const data = labels.map(empresa => {
+                 const value = discrepancyAggregatedData[empresa] ? 
+                                  (mode === 'value' ? discrepancyAggregatedData[empresa].value : discrepancyAggregatedData[empresa].quantity / 1000) 
                                   : 0;
-                    return value.toFixed(mode === 'quantity' ? 3 : 2);
-                });
-
-                datasets.push({
-                    label: almacen,
-                    data: data,
-                    backgroundColor: colors[index % colors.length]
-                });
+                return value.toFixed(mode === 'quantity' ? 3 : 2);
             });
-
+            
             chart.data.labels = labels;
-            chart.data.datasets = datasets;
+            chart.data.datasets[0].data = data;
             chart.options.scales.y.title.text = mode === 'value' ? 'Valor de Discrepancia ($)' : 'Cantidad de Discrepancia (TM)';
             chart.update();
         }
@@ -531,10 +514,8 @@
 
         function updateChart(chart, labels, data) {
             chart.data.labels = labels;
-            if (chart.config.type === 'bar' || chart.config.type === 'doughnut' || chart.config.type === 'pie') {
-                chart.data.datasets[0].data = data;
-                chart.data.datasets[0].backgroundColor = ['#34d399', '#facc15', '#60a5fa', '#f87171', '#c084fc', '#fb923c'].slice(0, data.length);
-            }
+            chart.data.datasets[0].data = data;
+            chart.data.datasets[0].backgroundColor = ['#34d399', '#facc15', '#60a5fa', '#f87171', '#c084fc', '#fb923c'].slice(0, data.length);
             chart.update();
         }
 
@@ -646,7 +627,7 @@
             const chartConfigs = {
                 costChart: { type: 'bar', data: { labels: [], datasets: [{ label: 'Costo ($)', data: [] }] }, options: { responsive: true, indexAxis: 'y', scales: { x: { ticks: { color: '#9ca3af' }}, y: { ticks: { color: '#9ca3af' }} }, plugins: { legend: { labels: { color: '#d1d5db' } }} } },
                 isaByCompanyChart: { type: 'bar', data: { labels: [], datasets: [{ label: 'ISA (%)', data: [] }] }, options: { responsive: true, scales: { x: { ticks: { color: '#9ca3af' }}, y: { min: 0, max: 100, ticks: { color: '#9ca3af' } } }, plugins: { legend: { labels: { color: '#d1d5db' } }} } },
-                discrepancyByLocationChart: { type: 'bar', data: { labels: [], datasets: [] }, options: { responsive: true, scales: { x: { stacked: true, ticks: { color: '#9ca3af' }}, y: { stacked: true, ticks: { color: '#9ca3af' }, title: { display: true, text: '', color: '#9ca3af' } } }, plugins: { legend: { position: 'top', labels: { color: '#d1d5db' } }} } }
+                discrepancyByCompanyChart: { type: 'bar', data: { labels: [], datasets: [{data: []}] }, options: { responsive: true, scales: { x: { ticks: { color: '#9ca3af' }}, y: { ticks: { color: '#9ca3af' }, title: { display: true, text: '', color: '#9ca3af' } } }, plugins: { legend: { display: false }} } }
             };
 
             for (const [id, config] of Object.entries(chartConfigs)) {
