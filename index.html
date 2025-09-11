@@ -231,14 +231,20 @@
         
         document.getElementById('inventoryFile').addEventListener('change', (event) => {
             parseFile(event.target.files[0], (data) => {
-                inventoryData = data.map(row => ({
-                    ...row,
-                    Cantidad: parseFloat(String(row.Cantidad).replace(/,/g, '.')) || 0,
-                    CostoUnitario: parseFloat(String(row.CostoUnitario).replace(/,/g, '.')) || 0,
-                    PesoUnitarioKG: parseFloat(String(row.PesoUnitarioKG).replace(/,/g, '.')) || 0,
-                }));
-                inventoryData.forEach(item => {
-                    item.ValorTotal = item.Cantidad * item.CostoUnitario;
+                const exchangeRate = 157.73;
+                inventoryData = data.map(row => {
+                    let costoUnitario = parseFloat(String(row.CostoUnitario).replace(/,/g, '.')) || 0;
+                    if (row.Empresa === 'Oryza') {
+                        costoUnitario = costoUnitario / exchangeRate;
+                    }
+                    const cantidad = parseFloat(String(row.Cantidad).replace(/,/g, '.')) || 0;
+                    return {
+                        ...row,
+                        Cantidad: cantidad,
+                        CostoUnitario: costoUnitario,
+                        PesoUnitarioKG: parseFloat(String(row.PesoUnitarioKG).replace(/,/g, '.')) || 0,
+                        ValorTotal: cantidad * costoUnitario
+                    };
                 });
                 processInventoryData();
             });
@@ -246,13 +252,19 @@
 
         document.getElementById('discrepancyFile').addEventListener('change', (event) => {
              parseFile(event.target.files[0], (data) => {
-                discrepancyData = data.map(row => ({
-                    ...row,
-                    CantidadAjustada: parseFloat(String(row.CantidadAjustada).replace(/,/g, '.')) || 0,
-                    CostoUnitario: parseFloat(String(row.CostoUnitario).replace(/,/g, '.')) || 0,
-                }));
-                 discrepancyData.forEach(item => {
-                    item.ValorAjuste = Math.abs(item.CantidadAjustada * item.CostoUnitario);
+                const exchangeRate = 157.73;
+                discrepancyData = data.map(row => {
+                    let costoUnitario = parseFloat(String(row.CostoUnitario).replace(/,/g, '.')) || 0;
+                    if (row.Empresa === 'Oryza') {
+                        costoUnitario = costoUnitario / exchangeRate;
+                    }
+                    const cantidadAjustada = parseFloat(String(row.CantidadAjustada).replace(/,/g, '.')) || 0;
+                    return {
+                        ...row,
+                        CantidadAjustada: cantidadAjustada,
+                        CostoUnitario: costoUnitario,
+                        ValorAjuste: Math.abs(cantidadAjustada * costoUnitario)
+                    };
                 });
                 processDiscrepancyData();
             });
@@ -331,12 +343,18 @@
             document.getElementById('discrepancyByCompanyChart-placeholder').style.display = 'none';
             document.getElementById('isaByCompanyChart-placeholder').style.display = 'none';
 
-            const totalInventoryValue = inventoryData.reduce((sum, item) => sum + item.ValorTotal, 0);
-            const totalAbsoluteDiscrepancy = discrepancyData.reduce((sum, item) => sum + item.ValorAjuste, 0);
-            
-            if (totalInventoryValue > 0) {
-                const globalIsa = (1 - (totalAbsoluteDiscrepancy / totalInventoryValue)) * 100;
-                document.getElementById('inventoryAccuracy').textContent = `${globalIsa.toFixed(2)}%`;
+            const nonOperativeWarehouses = ['MERMA1', 'MUEST', 'CALIDA'];
+            const operativeInventoryValue = inventoryData
+                .filter(item => !nonOperativeWarehouses.includes(item.Almacen))
+                .reduce((sum, item) => sum + item.ValorTotal, 0);
+
+            const operativeDiscrepancyValue = discrepancyData
+                .filter(item => (item.Motivo || '').toUpperCase() === 'AJUSTE')
+                .reduce((sum, item) => sum + item.ValorAjuste, 0);
+
+            if (operativeInventoryValue > 0) {
+                const operativeIsa = (1 - (operativeDiscrepancyValue / operativeInventoryValue)) * 100;
+                document.getElementById('inventoryAccuracy').textContent = `${operativeIsa.toFixed(2)}%`;
             }
 
             discrepancyAggregatedData = discrepancyData.reduce((acc, item) => {
